@@ -21,3 +21,4 @@ mlartifacts/
 .ipynb_checkpoints/
 Thumbs.db
 .DS_Store
+mlflow.db
