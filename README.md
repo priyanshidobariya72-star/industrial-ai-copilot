@@ -25,7 +25,7 @@ Unplanned downtime in manufacturing and aviation is costly. Technicians need to 
 | Model | RMSE (FD001) | Notes |
 |---|---|---|
 | LightGBM baseline | 17.48 (NASA score 809) | Last-cycle test RMSE; 5-fold grouped CV RMSE 18.66 � 0.57 |
-| LSTM | _tbd_ | |
+| LSTM | 13.23 (NASA score 276) | 2-layer LSTM, 30-cycle windows; val RMSE 13.79 on held-out engines |
 
 ## Tech stack
 Python · PyTorch · LightGBM · SHAP · LangChain · ChromaDB · MLflow · FastAPI · Streamlit · Docker · GitHub Actions
