@@ -9,8 +9,13 @@ mlflow==3.18.0
 shap==0.54.1
 torch==2.5.1  # CPU wheel from PyPI; for CUDA use the matching pytorch.org index
 
+# API
+fastapi==0.165.0
+uvicorn==0.55.0
+
 # Notebooks
 ipykernel==7.4.0
 
 # Testing
 pytest==9.2.0
+httpx2==2.18.4  # FastAPI TestClient

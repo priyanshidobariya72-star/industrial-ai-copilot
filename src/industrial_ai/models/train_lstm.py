@@ -1,6 +1,7 @@
 """LSTM RUL model: sliding windows of scaled sensors, early stopping on held-out engines."""
 
 import copy
+import json
 
 import mlflow
 import numpy as np
@@ -10,6 +11,7 @@ from torch import nn
 
 from industrial_ai.data.features import PROCESSED_DIR, SEQUENCE_WINDOW, last_windows, train_windows
 from industrial_ai.data.load import RUL_CAP, SENSOR_COLS
+from industrial_ai.models.lstm import RulLSTM, predict
 from industrial_ai.models.train_lgbm import MLFLOW_DB, MODEL_DIR, nasa_score, rmse
 
 PARAMS = {
@@ -26,19 +28,6 @@ PARAMS = {
 }
 
 
-class RulLSTM(nn.Module):
-    """Stacked LSTM; the last time step feeds a linear head. Output is RUL / RUL_CAP."""
-
-    def __init__(self, n_features: int, hidden_size: int, num_layers: int, dropout: float):
-        super().__init__()
-        self.lstm = nn.LSTM(n_features, hidden_size, num_layers, batch_first=True, dropout=dropout)
-        self.head = nn.Linear(hidden_size, 1)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        out, _ = self.lstm(x)
-        return self.head(out[:, -1]).squeeze(-1)
-
-
 def sensor_cols(df: pd.DataFrame) -> list[str]:
     """The scaled raw sensors; the LSTM learns its own temporal features, so no rolling columns."""
     return [c for c in df.columns if c in SENSOR_COLS]
@@ -49,14 +38,6 @@ def split_units(units: np.ndarray, val_fraction: float, seed: int) -> tuple[np.n
     shuffled = np.random.default_rng(seed).permutation(np.unique(units))
     n_val = max(1, round(len(shuffled) * val_fraction))
     return shuffled[n_val:], shuffled[:n_val]
-
-
-def predict(model: RulLSTM, X: np.ndarray, device: torch.device) -> np.ndarray:
-    """RUL in cycles, clipped to the label range."""
-    model.eval()
-    with torch.no_grad():
-        out = model(torch.from_numpy(X).to(device)).cpu().numpy()
-    return np.clip(out * RUL_CAP, 0, RUL_CAP)
 
 
 def fit(X: np.ndarray, y: np.ndarray, X_val: np.ndarray, y_val: np.ndarray, params: dict, device: torch.device):
@@ -92,6 +73,9 @@ def main(dataset: str = "FD001") -> dict[str, float]:
     train = pd.read_parquet(PROCESSED_DIR / f"{dataset}_train.parquet")
     test = pd.read_parquet(PROCESSED_DIR / f"{dataset}_test.parquet")
     cols = sensor_cols(train)
+    scaler = json.loads((PROCESSED_DIR / f"{dataset}_scaler.json").read_text())
+    if scaler["cols"] != cols:
+        raise ValueError("scaler and processed data disagree; rebuild with industrial_ai.data.features")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     fit_units, val_units = split_units(train["unit"].unique(), PARAMS["val_fraction"], PARAMS["seed"])
@@ -117,7 +101,9 @@ def main(dataset: str = "FD001") -> dict[str, float]:
         mlflow.log_metrics(metrics)
 
         MODEL_DIR.mkdir(exist_ok=True)
-        torch.save(model.state_dict(), MODEL_DIR / f"lstm_{dataset}.pt")
+        checkpoint = {k: PARAMS[k] for k in ("window", "hidden_size", "num_layers", "dropout")}
+        checkpoint |= {"scaler": scaler, "state_dict": {k: v.cpu() for k, v in model.state_dict().items()}}
+        torch.save(checkpoint, MODEL_DIR / f"lstm_{dataset}.pt")
     return metrics
 
 
